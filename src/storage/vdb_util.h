@@ -38,6 +38,7 @@ void vdb_store_value(Field *f, const vdb::Value &v);
 void vdb_value_of(Field *f, vdb::Value *v);
 void vdb_images_of(TABLE *t, vdb::Images *out);
 size_t vdb_part_len(const KEY_PART_INFO *kp);
+std::vector<Field *> vdb_hashed_fields(const KEY *k);
 
 /* hton.cc: commits a catalog change at once. */
 int vdb_commit_ddl(THD *thd);

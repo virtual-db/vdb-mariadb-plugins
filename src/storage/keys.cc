@@ -70,6 +70,19 @@ std::string ha_vdb_mariadb_storage::key_raw(uint idx, const uchar *rec, uint par
   KEY *k = &table->key_info[idx];
   std::vector<Field *> fs;
   for (uint i = 0; i < parts && i < k->user_defined_key_parts; i++) fs.push_back(k->key_part[i].field);
+  return raw_of(rec, fs);
+}
+
+/* The declared columns of a UNIQUE key on a long column. mariadbd keeps their
+   key parts in front of the hidden hash column's. */
+std::vector<Field *> vdb_hashed_fields(const KEY *k) {
+  const uint n = fields_in_hash_keyinfo(const_cast<KEY *>(k));
+  std::vector<Field *> fs;
+  for (const KEY_PART_INFO *p = k->key_part - n; p < k->key_part; p++) fs.push_back(p->field);
+  return fs;
+}
+
+std::string ha_vdb_mariadb_storage::raw_of(const uchar *rec, const std::vector<Field *> &fs) {
   vdb::Row r;
   encode_fields(rec, fs, &r);
   std::string out;

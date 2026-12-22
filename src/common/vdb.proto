@@ -534,6 +534,7 @@ message IndexDef {
   repeated uint32 part_lens = 5;
   repeated string collations = 6;
   bool fulltext_or_spatial = 7;
+  repeated uint32 source_columns = 8;  // MariaDB's long UNIQUE: the declared columns behind the hidden hash column
 }
 
 message ForeignKeyDef {

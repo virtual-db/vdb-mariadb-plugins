@@ -234,6 +234,7 @@ class ha_vdb_mariadb_storage : public handler {
 
   /* Values of BLOB, TEXT and JSON fields, per record buffer and field. */
   std::unordered_map<const uchar *, std::vector<std::string>> blob_store;
+  std::vector<std::string> check_blobs;  // the same, for the duplicate check of a long UNIQUE key
 
   /* ── helpers (ha_vdb.cc, rows.cc, keys.cc, scan.cc) ── */
   Vdb_conn *conn(int *err);
@@ -246,12 +247,14 @@ class ha_vdb_mariadb_storage : public handler {
   int decode_row(const vdb::Row &row, uchar *buf);
   void keep_blob(Field_blob *b, const uchar *buf, uint32_t field);
   void copy_row(const uchar *from, uchar *buf);
-  void detach_blob(Field_blob *b, uint32_t field);
+  std::string &blob_slot(const uchar *buf, uint32_t field);
+  void store_blob(Field_blob *b, const std::string &v, const uchar *buf, uint32_t field);
   void encode_row(const uchar *rec, vdb::Row *out);
   void encode_fields(const uchar *rec, const std::vector<Field *> &fs, vdb::Row *out);
   std::string key_image(uint idx, const uchar *rec, uint parts);
   void row_images(const uchar *rec, vdb::Images *out);
   std::string key_raw(uint idx, const uchar *rec, uint parts);
+  std::string raw_of(const uchar *rec, const std::vector<Field *> &fs);
   uint parts_of(uint idx, key_part_map kpm, const uchar *key, uint *key_len);
   int scan_close();
   int open_ordered(const vdb::Range *range, bool back);

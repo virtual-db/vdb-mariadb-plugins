@@ -124,7 +124,11 @@ void table_definition(THD *thd, TABLE *t, const LEX_CSTRING &db, const LEX_CSTRI
     vdb::IndexDef *ix = out->add_indexes();
     ix->set_name(key->name.str, key->name.length);
     ix->set_primary(k == s->primary_key);
-    ix->set_unique(key->flags & HA_NOSAME);
+    /* Hashes can be equal by chance: mariadbd compares the values itself. */
+    const bool hashed = key->algorithm == HA_KEY_ALG_LONG_HASH;
+    ix->set_unique((key->flags & HA_NOSAME) && !hashed);
+    if (hashed)
+      for (const Field *f : vdb_hashed_fields(key)) ix->add_source_columns(f->field_index);
     ix->set_fulltext_or_spatial(key->algorithm == HA_KEY_ALG_FULLTEXT || key->algorithm == HA_KEY_ALG_RTREE);
     for (uint j = 0; j < key->user_defined_key_parts; j++) {
       ix->add_columns(key->key_part[j].fieldnr - 1);
@@ -417,6 +421,7 @@ bool ha_vdb_mariadb_storage::inplace_alter_table(TABLE *altered, Alter_inplace_i
   vdb::AlterPut put;
   put.set_table(tid);
   MY_BITMAP *oldw = dbug_tmp_use_all_columns(altered, &altered->write_set);
+  MY_BITMAP *oldr = tmp_use_all_columns(altered, &altered->read_set);  // update_virtual_fields asks it
   const Vdb_carry_values carry(ha_thd());
   bool failed = false;
   for (const vdb::Row &row : rows.batch().rows()) {
@@ -430,8 +435,10 @@ bool ha_vdb_mariadb_storage::inplace_alter_table(TABLE *altered, Alter_inplace_i
         vdb_value_of(from[k], &v);
         vdb_store_value(nf, v);
       }
-      vdb_value_of(nf, out->add_values());
     }
+    /* Virtual columns, the hidden hash of a long UNIQUE key among them. */
+    if (altered->vfield) altered->update_virtual_fields(altered->file, VCOL_UPDATE_FOR_WRITE);
+    for (uint k = 0; k < altered->s->fields; k++) vdb_value_of(altered->field[k], out->add_values());
     vdb_images_of(altered, put.add_images());
     if (put.rows_size() >= 1000) {
       if (c->call(vdb_proto::OP_ALTER_PUT, put, nullptr, &e) != 0) {
@@ -443,6 +450,7 @@ bool ha_vdb_mariadb_storage::inplace_alter_table(TABLE *altered, Alter_inplace_i
     }
   }
   if (!failed && put.rows_size() > 0 && c->call(vdb_proto::OP_ALTER_PUT, put, nullptr, &e) != 0) failed = true;
+  tmp_restore_column_map(&altered->read_set, oldr);
   dbug_tmp_restore_column_map(&altered->write_set, oldw);
   cols = saved;
   if (failed) {

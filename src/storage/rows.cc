@@ -79,13 +79,10 @@ int ha_vdb_mariadb_storage::decode_row(const vdb::Row &row, uchar *buf) {
         const Unix_time tv = parse_unix(v.b());
         f->store_timestamp(tv.sec, tv.usec);
       } else {
-        if ((f->flags & BLOB_FLAG) && buf != table->record[0]) {
-          f->move_field_offset(-off);
-          detach_blob(static_cast<Field_blob *>(f), cols[i]);
-          f->move_field_offset(off);
-        }
-        f->store(v.b().data(), v.b().size(), f->charset());
-        if ((f->flags & BLOB_FLAG)) keep_blob(static_cast<Field_blob *>(f), buf, cols[i]);
+        if (f->flags & BLOB_FLAG)
+          store_blob(static_cast<Field_blob *>(f), v.b(), buf, cols[i]);
+        else
+          f->store(v.b().data(), v.b().size(), f->charset());
       }
     }
     f->move_field_offset(-off);
@@ -95,40 +92,48 @@ int ha_vdb_mariadb_storage::decode_row(const vdb::Row &row, uchar *buf) {
   return 0;
 }
 
-/* A BLOB, TEXT or JSON field stores its value in a buffer the Field object
-   owns, and the record only points to it, so every record decoded through
-   the same Field would point to the last value stored. Copy the value into
-   storage kept per record buffer and field, and point the record there, so
-   record[0] and record[1] (and any other buffer) keep their own values.
-   The copy lives until the next row is decoded into the same buffer. */
-/* Before a value is decoded into another buffer through the same Field,
-   give record[0]'s value its own copy: mariadbd may have stored the row it is
-   writing there (REPLACE reads the conflicting row into record[1] while
-   record[0] holds the new row), and that value lives in the Field's buffer
-   the store is about to overwrite. The Field points at record[0] here. */
-void ha_vdb_mariadb_storage::detach_blob(Field_blob *b, uint32_t field) {
-  const uint32 len = b->get_length();
-  if (len == 0) return;
-  std::string copy(reinterpret_cast<const char *>(b->get_ptr()), len);
-  std::vector<std::string> &slots = blob_store[table->record[0]];
+/* A record holds only a pointer to a BLOB, TEXT or JSON value. The values
+   of decoded rows live here, one per record buffer and field, until the next
+   row is decoded into the same buffer. The buffer the Field object owns is
+   never used: it can hold the value of a row mariadbd is about to write
+   (REPLACE reads the conflicting row while record[0] holds the new one). The
+   duplicate check of a UNIQUE key on a long column reads into record[0]
+   itself, and mariadbd then puts the new row's pointers back, so its rows
+   have storage of their own. */
+std::string &ha_vdb_mariadb_storage::blob_slot(const uchar *buf, uint32_t field) {
+  const bool check = active_index < table->s->keys && table->key_info[active_index].algorithm == HA_KEY_ALG_LONG_HASH;
+  std::vector<std::string> &slots = check ? check_blobs : blob_store[buf];
   if (slots.size() <= field) slots.resize(table->s->fields);
-  slots[field] = std::move(copy);
-  b->set_ptr(len, reinterpret_cast<uchar *>(const_cast<char *>(slots[field].data())));
+  return slots[field];
 }
 
+void ha_vdb_mariadb_storage::store_blob(Field_blob *b, const std::string &v, const uchar *buf, uint32_t field) {
+  if (b->compression_method() != nullptr) {
+    /* The record holds the compressed form, which only store() makes. */
+    b->swap_value_and_read_value();
+    b->store(v.data(), v.size(), b->charset());
+    keep_blob(b, buf, field);
+    b->swap_value_and_read_value();
+    return;
+  }
+  std::string &slot = blob_slot(buf, field);
+  slot = v;
+  b->set_ptr(static_cast<uint32>(slot.size()), reinterpret_cast<uchar *>(slot.data()));
+}
+
+/* Give the record in buf its own copy of the value it points to. */
 void ha_vdb_mariadb_storage::keep_blob(Field_blob *b, const uchar *buf, uint32_t field) {
-  std::vector<std::string> &slots = blob_store[buf];
-  if (slots.size() <= field) slots.resize(table->s->fields);
   const uint32 len = b->get_length();
-  slots[field].assign(reinterpret_cast<const char *>(b->get_ptr()), len);
-  b->set_ptr(len, reinterpret_cast<uchar *>(const_cast<char *>(slots[field].data())));
+  std::string copy(reinterpret_cast<const char *>(b->get_ptr()), len);
+  std::string &slot = blob_slot(buf, field);
+  slot = std::move(copy);
+  b->set_ptr(len, reinterpret_cast<uchar *>(slot.data()));
 }
 
 /* Copy a row decode_row stored in another buffer into buf: the null bytes
    and the requested columns, the same bytes decode_row would have written.
    A NULL column's bytes are left as they are, as decode_row leaves them:
-   the head buffer's bytes there were never written (a BLOB's length and
-   pointer there are garbage that detach_blob would later read). A BLOB,
+   the head buffer's bytes there were never written. A BLOB,
    TEXT or JSON value gets buf's own copy, so it lives as long as one
    decoded into buf directly (keep_blob). */
 void ha_vdb_mariadb_storage::copy_row(const uchar *from, uchar *buf) {
