@@ -24,7 +24,11 @@
 
 namespace {
 
-/* Split "./db/table" into database and table names. */
+/* The intermediate table of a copying ALTER. */
+bool is_tmp_name(const std::string &t) { return t.compare(0, 4, "#sql") == 0; }
+
+/* Split "./db/table" into database and table names. A temporary name stays as
+   it is: filename_to_tablename would write "#mysql50#" in front of it. */
 void split_path(const char *path, std::string *db, std::string *table) {
   const std::string p(path);
   const size_t slash = p.rfind('/');
@@ -35,11 +39,22 @@ void split_path(const char *path, std::string *db, std::string *table) {
   char buf[NAME_LEN + 1];
   filename_to_tablename(dname.c_str(), buf, sizeof(buf));
   *db = buf;
+  if (is_tmp_name(tname)) {
+    *table = tname;
+    return;
+  }
   filename_to_tablename(tname.c_str(), buf, sizeof(buf));
   *table = buf;
 }
 
-bool is_tmp_name(const std::string &t) { return t.compare(0, 4, "#sql") == 0; }
+/* What VDB does not support in a definition, or "". */
+std::string unsupported(TABLE *t) {
+  if (t->versioned()) return "VDB: system-versioned tables are not supported";
+  if (t->s->period.name.length > 0) return "VDB: tables with a PERIOD are not supported";
+  for (uint k = 0; k < t->s->total_keys; k++)
+    if (t->s->key_info[k].algorithm == HA_KEY_ALG_VECTOR) return "VDB: vector indexes are not supported";
+  return "";
+}
 
 int send_catalog(THD *thd, const vdb::Catalog &m, std::string *err_msg, uint32_t *table = nullptr) {
   if (const int e = vdb_begin_statement(thd, err_msg)) return e;
@@ -149,10 +164,8 @@ int ha_vdb_mariadb_storage::create_in_catalog(const char *name, TABLE *form, HA_
     err_msg = "VDB: sequences are not supported";
     return HA_ERR_VDB;
   }
-  if (form->versioned()) {
-    err_msg = "VDB: system-versioned tables are not supported";
-    return HA_ERR_VDB;
-  }
+  err_msg = unsupported(form);
+  if (!err_msg.empty()) return HA_ERR_VDB;
   /* This handler was never opened, so it has no table yet; printing the
      definition asks it for the foreign keys. */
   change_table_ptr(form, form->s);
@@ -309,8 +322,12 @@ std::string object_of(TABLE *old, TABLE *altered) {
 enum_alter_inplace_result ha_vdb_mariadb_storage::check_if_supported_inplace_alter(TABLE *altered,
                                                                                     Alter_inplace_info *ai) {
   const Flags f = ai->handler_flags;
+  err_msg = unsupported(altered);
+  if (!err_msg.empty()) {
+    report(HA_ERR_VDB, err_msg);
+    return HA_ALTER_ERROR;
+  }
   if (f & ~(kInstant | kReshape | kSourceOnly)) return HA_ALTER_INPLACE_NOT_SUPPORTED;
-  if (altered->versioned() || table->versioned()) return HA_ALTER_INPLACE_NOT_SUPPORTED;
   /* A new column whose default is an expression needs a value for every row. */
   const std::vector<Field *> from = sources(altered, ai);
   for (size_t i = 0; i < from.size(); i++)
