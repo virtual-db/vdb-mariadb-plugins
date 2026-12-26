@@ -37,7 +37,7 @@ void vdb_free_session(THD *thd) {
   const std::unique_ptr<Vdb_session> s(static_cast<Vdb_session *>(thd_get_ha_data(thd, vdb_hton)));
   if (s == nullptr) return;
   if (s->conn.is_open()) {
-    const vdb::Empty req;
+    const vdb::daemon::Empty req;
     s->conn.call(vdb_proto::OP_SESSION_END, req, nullptr, nullptr);
   }
   thd_set_ha_data(thd, vdb_hton, nullptr);
@@ -47,7 +47,7 @@ Vdb_conn *vdb_data_conn(THD *thd, std::string *err) {
   Vdb_session *s = vdb_get_session(thd);
   if (!s->conn.is_open()) {
     s->stmt_open = false;
-    if (!s->conn.connect(vdb::CONN_DATA, thd_get_thread_id(thd), err)) return nullptr;
+    if (!s->conn.connect(vdb::daemon::CONN_DATA, thd_get_thread_id(thd), err)) return nullptr;
   }
   return &s->conn;
 }

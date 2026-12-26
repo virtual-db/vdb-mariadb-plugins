@@ -40,7 +40,7 @@ int vdb_commit(THD *thd, bool all) {
   auto *s = static_cast<Vdb_session *>(thd_get_ha_data(thd, vdb_hton));
   if (s == nullptr) return 0;
   const bool multi = thd_test_options(thd, OPTION_NOT_AUTOCOMMIT | OPTION_BEGIN);
-  const vdb::Empty req;
+  const vdb::daemon::Empty req;
   int rc = 0;
   if (all || !multi) {
     rc = send_simple(thd, vdb_proto::OP_COMMIT, req);
@@ -61,7 +61,7 @@ int vdb_commit(THD *thd, bool all) {
    once; the statement committed the client's transaction before it. */
 int vdb_commit_ddl(THD *thd) {
   auto *s = vdb_get_session(thd);
-  const vdb::Empty req;
+  const vdb::daemon::Empty req;
   s->stmt_open = false;
   s->keep_unmatched_locks = false;
   return send_simple(thd, vdb_proto::OP_COMMIT, req);
@@ -73,7 +73,7 @@ int vdb_rollback(THD *thd, bool all) {
   auto *s = static_cast<Vdb_session *>(thd_get_ha_data(thd, vdb_hton));
   if (s == nullptr) return 0;
   const bool multi = thd_test_options(thd, OPTION_NOT_AUTOCOMMIT | OPTION_BEGIN);
-  const vdb::Empty req;
+  const vdb::daemon::Empty req;
   int rc = 0;
   if (all || !multi) {
     rc = send_simple(thd, vdb_proto::OP_ROLLBACK, req);
@@ -116,7 +116,7 @@ int vdb_start_consistent_snapshot(THD *thd) {
     my_error(ER_GET_ERRMSG, MYF(0), e, msg.c_str(), "vdb_mariadb_storage");
     return 1;
   }
-  const vdb::Empty req;
+  const vdb::daemon::Empty req;
   return send_simple(thd, vdb_proto::OP_SNAPSHOT, req) ? 1 : 0;
 }
 
@@ -137,7 +137,7 @@ void vdb_kill_query(handlerton *, THD *thd, thd_kill_levels) {
   mysql_mutex_lock(&kill_mutex);
   std::string err;
   if (kill_conn == nullptr) kill_conn = std::make_unique<Vdb_conn>();
-  if (kill_conn->is_open() || kill_conn->connect(vdb::CONN_KILL, 0, &err)) {
+  if (kill_conn->is_open() || kill_conn->connect(vdb::daemon::CONN_KILL, 0, &err)) {
     vdb::Kill k;
     k.set_conn_id(thd_get_thread_id(thd));
     kill_conn->call(vdb_proto::OP_KILL, k, nullptr, nullptr);

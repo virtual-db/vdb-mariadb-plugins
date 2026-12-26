@@ -95,10 +95,10 @@ void refuse(THD *thd, const std::string &msg) {
 /* Take the ENGINE clauses out of one CREATE statement. Returns false when
    vdb-mariadb cannot be reached. */
 bool remove_engine(THD *thd, char *text, size_t len) {
-  vdb::Rewrite m;
+  vdb::daemon::Rewrite m;
   m.set_conn_id(thd_get_thread_id(thd));
   m.set_statement(text, len);
-  vdb::RewriteReply r;
+  vdb::daemon::RewriteReply r;
   vdb::Error e;
   const int rc = vdb_event_call(vdb_proto::OP_REWRITE, m, &r, &e, nullptr);
   if (rc < 0) return false;
@@ -114,11 +114,11 @@ bool remove_engine(THD *thd, char *text, size_t len) {
 bool intercept(THD *thd, const Vdb_statement &s, bool only, std::string *why) {
   char *text = thd->query() + s.start;
   const size_t len = s.end - s.start;
-  vdb::QueryReceived m;
+  vdb::daemon::QueryReceived m;
   m.set_conn_id(thd_get_thread_id(thd));
   m.set_statement(text, len);
   if (thd->db.str) m.set_database(thd->db.str, thd->db.length);
-  vdb::QueryReceivedReply r;
+  vdb::daemon::QueryReceivedReply r;
   vdb::Error e;
   const int rc = vdb_event_call(vdb_proto::OP_QUERY_RECEIVED, m, &r, &e, nullptr);
   if (rc > 0) *why = "VDB: " + e.message();
@@ -188,7 +188,7 @@ void vdb_on_query(MYSQL_THD thd, const mysql_event_general *ev) {
     if (is(s, 0, "CREATE")) {
       up = remove_engine(thd, thd->query() + s.start, s.end - s.start);
     } else {
-      const vdb::Empty ping;
+      const vdb::daemon::Empty ping;
       up = vdb_event_call(vdb_proto::OP_PING, ping, nullptr, nullptr, nullptr) == 0;
     }
     if (!up) return refuse(thd, "VDB is unavailable");

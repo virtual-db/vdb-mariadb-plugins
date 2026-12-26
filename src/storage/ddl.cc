@@ -127,8 +127,14 @@ void table_definition(THD *thd, TABLE *t, const LEX_CSTRING &db, const LEX_CSTRI
     /* Hashes can be equal by chance: mariadbd compares the values itself. */
     const bool hashed = key->algorithm == HA_KEY_ALG_LONG_HASH;
     ix->set_unique((key->flags & HA_NOSAME) && !hashed);
-    if (hashed)
-      for (const Field *f : vdb_hashed_fields(key)) ix->add_source_columns(f->field_index);
+    /* The declared columns behind the hidden hash column, for vdb-mariadb's
+       engine: an IndexDef with only columns, in the bytes the libraries pass
+       on unread. */
+    if (hashed) {
+      vdb::IndexDef real;
+      for (const Field *f : vdb_hashed_fields(key)) real.add_columns(f->field_index);
+      ix->set_engine(real.SerializeAsString());
+    }
     ix->set_fulltext_or_spatial(key->algorithm == HA_KEY_ALG_FULLTEXT || key->algorithm == HA_KEY_ALG_RTREE);
     for (uint j = 0; j < key->user_defined_key_parts; j++) {
       ix->add_columns(key->key_part[j].fieldnr - 1);
