@@ -94,6 +94,21 @@ static uint32_t lock_wait_ms(THD *thd) {
   return static_cast<uint32_t>(std::min(*p, kMaxSecs) * 1000);
 }
 
+/* The session's innodb_snapshot_isolation, or false when the server has no
+   such variable. Looked up once, as above. */
+static bool snapshot_isolation(THD *thd) {
+  static sys_var *const var = [] {
+    static const char name[] = "innodb_snapshot_isolation";
+    mysql_prlock_rdlock(&LOCK_system_variables_hash);
+    sys_var *v = intern_find_sys_var(name, sizeof(name) - 1);
+    mysql_prlock_unlock(&LOCK_system_variables_hash);
+    return v;
+  }();
+  if (var == nullptr) return false;
+  const auto *p = var->value_ptr(thd, OPT_SESSION, &null_clex_str);
+  return p != nullptr && *reinterpret_cast<const my_bool *>(p) != 0;
+}
+
 static void add_setting(vdb::StmtBegin *m, const char *name, const char *value, size_t len) {
   vdb::Setting *s = m->add_eval();
   s->set_name(name);
@@ -129,6 +144,7 @@ int vdb_begin_statement(THD *thd, std::string *msg) {
       add_setting(&m, "sql_mode", mode.str, mode.length);
     std::string dpi = std::to_string(thd->variables.div_precincrement);
     add_setting(&m, "div_precision_increment", dpi.data(), dpi.size());
+    add_setting(&m, "innodb_snapshot_isolation", snapshot_isolation(thd) ? "1" : "0", 1);
     const CHARSET_INFO *cc = thd->variables.collation_connection;
     add_setting(&m, "collation_connection", cc->coll_name.str, cc->coll_name.length);
     add_setting(&m, "character_set_connection", cc->cs_name.str, cc->cs_name.length);

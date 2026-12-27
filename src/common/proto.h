@@ -114,6 +114,7 @@ enum class Code : uint32_t {
   E_SOURCE = 10,
   E_KILLED = 11,
   E_INTERNAL = 12,
+  E_RECORD_CHANGED = 13,
   E_PROTOCOL = 1000,
   E_VERSION = 1001,
   E_UNAVAILABLE = 1002,
