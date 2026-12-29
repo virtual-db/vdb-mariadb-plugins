@@ -34,3 +34,6 @@ Which file implements each MariaDB hook.
   `change_table_ptr`.
 - **View, routine and trigger DDL** is recorded after the client has its OK, so another session may see it a moment
   later.
+- **A `UNIQUE` key on a long column is an index on a hidden hash column** (`DB_ROW_HASH_n`). `mariadbd` checks such a key
+  itself, by reading the index into `record[0]` while that holds the row to write. The Delta is asked by the hash and the
+  Source by the row's own values (`source_columns` in the protocol), and the rows read have BLOB storage of their own.

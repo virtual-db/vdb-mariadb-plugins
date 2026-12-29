@@ -1,7 +1,8 @@
 /* proto.h: the frame and op codes of the plug-in protocol (implementation
    plan doc 07 §1, §3). Bodies are Protocol Buffers messages generated from
-   vdb.proto (D-81); this file only adds the op code and the frame. It must
-   match vdb-mysql-engine/protocol/ops.go and frame.go. */
+   vdb.proto and daemon.proto (D-81); this file only adds the op code and
+   the frame. It must
+   match the protocol packages of vdb-mysql-storage and vdb-mysql-daemon. */
 #ifndef VDB_COMMON_PROTO_H
 #define VDB_COMMON_PROTO_H
 
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "common/daemon.pb.h"
 #include "common/vdb.pb.h"
 
 namespace vdb_proto {
@@ -112,6 +114,7 @@ enum class Code : uint32_t {
   E_SOURCE = 10,
   E_KILLED = 11,
   E_INTERNAL = 12,
+  E_RECORD_CHANGED = 13,
   E_PROTOCOL = 1000,
   E_VERSION = 1001,
   E_UNAVAILABLE = 1002,

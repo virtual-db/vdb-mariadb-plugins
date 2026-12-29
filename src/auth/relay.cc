@@ -50,13 +50,13 @@ struct Login {
   Login &operator=(Login &&) = delete;
   ~Login() {
     if (open) {
-      const vdb::Empty m;
+      const vdb::daemon::Empty m;
       conn.call(vdb_proto::OP_AUTH_ABORT, m, nullptr, nullptr);
     }
   }
 };
 
-int accept(const vdb::AuthReply &r, MYSQL_SERVER_AUTH_INFO *info, bool tls) {
+int accept(const vdb::daemon::AuthReply &r, MYSQL_SERVER_AUTH_INFO *info, bool tls) {
   if (r.account().empty() || r.user().size() > USERNAME_LENGTH) return CR_ERROR;
   /* REQUIRE SSL on the Source: the client must use TLS to reach VDB too; a
      Unix socket does not count, as in stock MySQL. */
@@ -74,8 +74,8 @@ int vdb_relay_authenticate(MYSQL_PLUGIN_VIO *vio, MYSQL_SERVER_AUTH_INFO *info, 
   const bool secure = tls || vi.protocol != MYSQL_PLUGIN_VIO_INFO::MYSQL_VIO_TCP;
   Login login;
   std::string err;
-  if (!login.conn.connect(vdb::CONN_LOGIN, 0, &err)) return CR_ERROR;
-  vdb::AuthBegin b;
+  if (!login.conn.connect(vdb::daemon::CONN_LOGIN, 0, &err)) return CR_ERROR;
+  vdb::daemon::AuthBegin b;
   /* mariadbd sets info->user_name only when a plug-in reads a packet. A login
      that reached this plug-in by a method switch has not read one yet. */
   const char *user = info->thd->security_ctx->user;
@@ -85,7 +85,7 @@ int vdb_relay_authenticate(MYSQL_PLUGIN_VIO *vio, MYSQL_SERVER_AUTH_INFO *info, 
   b.set_method(method);
   b.set_secure(secure);
   b.set_tls(tls);
-  vdb::AuthBeginReply br;
+  vdb::daemon::AuthBeginReply br;
   vdb::Error e;
   if (login.conn.call(vdb_proto::OP_AUTH_BEGIN, b, &br, &e) != 0) return CR_ERROR;
   if (br.refused()) return deny(br.code(), br.message());
@@ -106,17 +106,17 @@ int vdb_relay_authenticate(MYSQL_PLUGIN_VIO *vio, MYSQL_SERVER_AUTH_INFO *info, 
   const bool empty = len == 0 || (len == 1 && pkt[0] == 0);
   info->password_used = empty ? PASSWORD_USED_NO : PASSWORD_USED_YES;
 
-  vdb::AuthAnswer a;
+  vdb::daemon::AuthAnswer a;
   a.set_answer(reinterpret_cast<const char *>(pkt), len);
-  vdb::AuthReply ar;
+  vdb::daemon::AuthReply ar;
   if (login.conn.call(vdb_proto::OP_AUTH_ANSWER, a, &ar, &e) != 0) return CR_ERROR;
-  if (ar.result() == vdb::AUTH_ACCEPTED) {
+  if (ar.result() == vdb::daemon::AUTH_ACCEPTED) {
     login.open = false;
     if (!empty && strcmp(method, "caching_sha2_password") == 0 && vio->write_packet(vio, &kFastAuthSuccess, 1))
       return CR_AUTH_HANDSHAKE;
     return accept(ar, info, tls);
   }
-  if (ar.result() != vdb::AUTH_PASSWORD_NEEDED) {
+  if (ar.result() != vdb::daemon::AUTH_PASSWORD_NEEDED) {
     login.open = false;
     return deny(ar.code(), ar.message());
   }
@@ -148,15 +148,15 @@ int vdb_relay_authenticate(MYSQL_PLUGIN_VIO *vio, MYSQL_SERVER_AUTH_INFO *info, 
     explicit_bzero(password.data() + n, password.size() - n);
     password.resize(n);
   }
-  vdb::AuthPass p;
+  vdb::daemon::AuthPass p;
   p.set_password(password);
   wipe(&password);
-  vdb::AuthReply pr;
+  vdb::daemon::AuthReply pr;
   const int rc = login.conn.call(vdb_proto::OP_AUTH_PASS, p, &pr, &e);
   std::string *pw = p.mutable_password();
   wipe(pw);
   login.open = false;  // vdb-mariadb closes the Source connection after a password step
   if (rc != 0) return CR_ERROR;
-  if (pr.result() != vdb::AUTH_ACCEPTED) return deny(pr.code(), pr.message());
+  if (pr.result() != vdb::daemon::AUTH_ACCEPTED) return deny(pr.code(), pr.message());
   return accept(pr, info, tls);
 }

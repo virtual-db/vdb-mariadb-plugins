@@ -53,7 +53,7 @@ void vdb_on_status(MYSQL_THD thd, const mysql_event_general *ev) {
   const std::string_view cmd(ev->general_command, ev->general_command_length);
   if (cmd != "Query" && cmd != "Execute") return;
   if (ev->general_error_code == 0 && is_object_ddl(thd->lex->sql_command)) {
-    vdb::DdlCaptured m;
+    vdb::daemon::DdlCaptured m;
     m.set_conn_id(ev->general_thread_id);
     m.set_statement(ev->general_query, ev->general_query_length);
     if (thd->db.str) m.set_database(thd->db.str, thd->db.length);
@@ -67,8 +67,8 @@ void vdb_on_status(MYSQL_THD thd, const mysql_event_general *ev) {
       sql_print_error("VDB: %s ran but could not be recorded, and is lost when vdb-mariadb rebuilds: %s",
                       m.object_name().c_str(), e.message().c_str());
   }
-  vdb::Event e;
-  e.set_kind(vdb::EVENT_STATEMENT);
+  vdb::daemon::Event e;
+  e.set_kind(vdb::daemon::EVENT_STATEMENT);
   e.set_conn_id(ev->general_thread_id);
   e.set_account(vdb_account_of(thd));
   e.set_query(ev->general_query, ev->general_query_length);

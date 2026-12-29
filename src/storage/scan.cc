@@ -8,6 +8,7 @@
 #include "common/errors.h"
 #include "common/session.h"
 #include "storage/ha_vdb.h"
+#include "storage/vdb_util.h"
 
 #include "key.h"
 #include "table.h"
@@ -26,6 +27,7 @@ void ha_vdb_mariadb_storage::add_key_columns(uint idx) {
     if (k >= table->s->keys) return;
     KEY *key = &table->key_info[k];
     for (uint i = 0; i < key->user_defined_key_parts; i++) {
+      if (key->key_part[i].field->flags & LONG_UNIQUE_HASH_FIELD) continue;  // computed here, unknown to the Source
       const uint c = key->key_part[i].fieldnr - 1;
       if (std::find(cols.begin(), cols.end(), c) == cols.end()) cols.push_back(c);
     }
@@ -323,7 +325,12 @@ int ha_vdb_mariadb_storage::index_read_map(uchar *buf, const uchar *key, key_par
   KEY *k = &table->key_info[active_index];
   vdb::Key vk;
   make_range_key(active_index, key, key_len, parts, &vk);
-  if (f == HA_READ_KEY_EXACT && (k->flags & HA_NOSAME) && parts == k->user_defined_key_parts) {
+  /* mariadbd's own duplicate check of a UNIQUE key on a long column, the only
+     reader of such an index: the row to check is still in record[0]. The
+     Delta is asked by the hash, the Source by the row's own values. */
+  const bool hashed = k->algorithm == HA_KEY_ALG_LONG_HASH;
+  if (hashed) vk.set_raw(raw_of(table->record[0], vdb_hashed_fields(k)));
+  if (f == HA_READ_KEY_EXACT && (hashed || (k->flags & HA_NOSAME)) && parts == k->user_defined_key_parts) {
     const std::vector<vdb::Key> keys{vk};
     const int e = lookup(active_index, keys, buf);
     return e == HA_ERR_END_OF_FILE ? HA_ERR_KEY_NOT_FOUND : e;

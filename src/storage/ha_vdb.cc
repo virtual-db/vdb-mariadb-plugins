@@ -100,7 +100,14 @@ int ha_vdb_mariadb_storage::table_open() {
   batch_update_ok = r.batch_update();
   batch_delete_ok = r.batch_delete();
   batch_rows = r.batch_rows();
-  fks.assign(r.foreign_keys().begin(), r.foreign_keys().end());
+  /* The table's foreign keys, which vdb-mariadb's engine sends as a
+     TableDefinition: mariadbd asks the storage engine for them. */
+  vdb::TableDefinition own;
+  if (!own.ParseFromString(r.engine())) {
+    my_error(ER_GET_ERRMSG, MYF(0), HA_ERR_VDB, "VDB: unreadable table data", "vdb_mariadb_storage");
+    return HA_ERR_GENERIC;
+  }
+  fks.assign(own.foreign_keys().begin(), own.foreign_keys().end());
   fks_known = true;
   /* mariadbd reads index_flags at open, before the engine named the indexes
      it can read in order. */
