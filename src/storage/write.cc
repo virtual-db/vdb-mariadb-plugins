@@ -77,6 +77,8 @@ int ha_vdb_mariadb_storage::write_row(const uchar *buf) {
   return 0;
 }
 
+static bool same_row(const vdb::Row &a, const vdb::Row &b) { return a.SerializeAsString() == b.SerializeAsString(); }
+
 int ha_vdb_mariadb_storage::update_row(const uchar *old_data, const uchar *new_data) {
   /* Rows buffered for a bulk insert go first; their error is this call's. */
   if (bulk) {
@@ -91,6 +93,8 @@ int ha_vdb_mariadb_storage::update_row(const uchar *old_data, const uchar *new_d
   m.mutable_old()->clear_whole();
   encode_row(old_data, m.mutable_old()->mutable_whole());
   encode_row(new_data, m.mutable_row());
+  /* As InnoDB does: mariadbd cannot always compare the two itself. */
+  if (same_row(m.old().whole(), m.row())) return HA_ERR_RECORD_IS_THE_SAME;
   row_images(new_data, m.mutable_images());
   vdb::Error e;
   const int rc = c->call(vdb_proto::OP_UPDATE, m, nullptr, &e);
@@ -167,6 +171,10 @@ int ha_vdb_mariadb_storage::bulk_update_row(const uchar *old_data, const uchar *
   m->mutable_old()->clear_whole();
   encode_row(old_data, m->mutable_old()->mutable_whole());
   encode_row(new_data, m->mutable_row());
+  if (same_row(m->old().whole(), m->row())) {
+    ubulk_req.mutable_rows()->RemoveLast();
+    return HA_ERR_RECORD_IS_THE_SAME;
+  }
   row_images(new_data, m->mutable_images());
   ubulk_recs.emplace_back();
   keep_record(new_data, &ubulk_recs.back());

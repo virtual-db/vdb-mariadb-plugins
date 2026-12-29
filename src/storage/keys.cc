@@ -107,6 +107,9 @@ uint ha_vdb_mariadb_storage::parts_of(uint idx, key_part_map kpm, const uchar *,
 /* A key from MySQL's key buffer: restored into the scratch record, then its
    raw values and image. */
 void ha_vdb_mariadb_storage::make_range_key(uint idx, const uchar *key, uint key_len, uint parts, vdb::Key *out) {
+  // A LIKE range's bounds are padded past the column's length: restoring one
+  // must not warn the client.
+  const Vdb_carry_values carry(ha_thd());
   key_restore(scratch.get(), key, &table->key_info[idx], key_len);
   out->set_raw(key_raw(idx, scratch.get(), parts));
   out->set_image(key_image(idx, scratch.get(), parts));

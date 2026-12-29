@@ -69,6 +69,10 @@ class ha_vdb_mariadb_storage : public handler {
 
   /* ── ha_vdb.cc ── */
   ulonglong table_flags() const override;
+  /* vdb.so is not told which tables reference this one, so it always answers
+     yes: REPLACE then deletes and inserts, as InnoDB does for a referenced
+     table, instead of updating the row (which a child's RESTRICT refuses). */
+  bool referenced_by_foreign_key() const noexcept override { return true; }
   ulong index_flags(uint idx, uint part, bool all_parts) const override;
   uint max_supported_record_length() const override { return HA_MAX_REC_LENGTH; }
   uint max_supported_keys() const override { return MAX_KEY; }
